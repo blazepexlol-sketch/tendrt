@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Импорт данных · Tender Scanner{% endblock %}
+{% block crumb %}Импорт данных{% endblock %}
+{% block content %}
+<header class="page-header"><div><h1>Импорт данных</h1><p>Добавьте извещения, файлы закупки и подтверждённые предложения.</p></div><a class="button secondary" href="/import/schema.json">Схема JSON <span aria-hidden="true">↗</span></a></header>
+{% if error %}<div class="notice-banner" role="alert"><div class="banner-icon">!</div><div><strong>Импорт не выполнен</strong><p>{{ error }}</p></div></div>{% endif %}
+<section class="panel edit-panel">
+  <form method="post" action="/import" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field"><label for="eis_url">Ссылка на извещение ЕИС</label><input id="eis_url" name="eis_url" type="url" placeholder="https://zakupki.gov.ru/…"></div>
+    <div class="field"><label for="bundle">Структурированный пакет JSON</label><input id="bundle" name="bundle" type="file" accept=".json,application/json"><small>Поля пакета — notices, offers и contracts. Используйте сведения из опубликованных источников.</small></div>
+    <div class="field"><label for="number">Номер извещения для документов</label><input id="number" name="number" inputmode="numeric" pattern="[0-9]{10,25}"><small>При импорте одного извещения номер можно оставить пустым.</small></div>
+    <div class="field"><label for="documents">Документация</label><input id="documents" name="documents" type="file" multiple><small>До 24 МБ на файл, до 72 МБ на пакет.</small></div>
+    <button class="button primary" type="submit">Импортировать данные</button>
+  </form>
+</section>
+{% endblock %}

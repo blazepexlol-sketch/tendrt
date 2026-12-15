@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Настройки · Tender Scanner{% endblock %}
+{% block crumb %}Настройки{% endblock %}
+{% block content %}
+<header class="page-header"><div><h1>Настройки</h1><p>Фильтры закупок, источники и модель финансового расчёта.</p></div></header>
+{% if error %}<div class="notice-banner" role="alert"><div class="banner-icon">!</div><div><strong>Проверьте настройки</strong><p>{{ error }}</p></div></div>{% endif %}
+<div class="settings-grid">
+  <section class="panel edit-panel">
+    <form method="post" action="/settings">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="field"><label for="config">Конфигурация поиска</label><small>Изменения применятся к следующему анализу. API-ключи, прокси и токены задаются в файле .env.</small><textarea name="raw" id="config" spellcheck="false" rows="26" required>{{ raw }}</textarea></div>
+      <button class="button primary" type="submit">Сохранить настройки</button>
+    </form>
+  </section>
+  <section class="panel detail-section setting-notes">
+    <h2>Действующие условия</h2>
+    <dl class="facts single">
+      <div><dt>Закон</dt><dd>{{ config.procurement_law }}</dd></div><div><dt>Место поставки</dt><dd>{{ config.delivery_city or 'Любое' }}</dd></div>
+      <div><dt>НМЦК</dt><dd>{{ config.min_nmck|rub }} — {{ config.max_nmck|rub }}</dd></div>
+      <div><dt>Режим</dt><dd>{{ regime.get(config.national_regime,'Любой') }}</dd></div>
+      <div><dt>Доля стоимости товаров</dt><dd>{{ config.purchase_cost_min_percent }}–{{ config.purchase_cost_max_percent }}%</dd></div>
+      <div><dt>До окончания подачи</dt><dd>{{ (config.min_hours_until_deadline ~ ' ч.') if config.min_hours_until_deadline is not none else 'Без фильтра' }}</dd></div>
+      <div><dt>Автообновление</dt><dd>{{ (config.scan_interval_minutes ~ ' мин.') if config.scan_interval_minutes else 'Вручную' }}</dd></div>
+    </dl>
+    <p><code>min_hours_until_deadline: null</code> отключает фильтр по оставшемуся времени. Допустимые интервалы обновления: 0, 30, 60, 180, 360 или 1440 минут. Нулевой интервал включает ручной запуск.</p>
+    <p>Ставки налогов и НДС задаются для вашего режима и учитываются только при расчёте прибыли после налогов.</p>
+  </section>
+</div>
+{% endblock %}

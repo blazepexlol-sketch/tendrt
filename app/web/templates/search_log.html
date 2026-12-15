@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Ход поиска · Tender Scanner{% endblock %}
+{% block crumb %}Ход поиска{% endblock %}
+{% block content %}
+<header class="page-header">
+  <div><h1>Ход поиска товаров</h1>
+    <p>{% if number %}Закупка № {{ number }}{% else %}Поиск и проверка предложений в Codex{% endif %}</p>
+  </div>
+  {% if number %}<a class="button secondary" href="/notice/{{ number }}#supplier-offers">Предложения в закупке</a>{% endif %}
+</header>
+<section class="panel detail-section">
+  <p id="search-log-state" role="status">Загружаю журнал поиска…</p>
+  <div class="table-scroll">
+    <table class="listing" id="search-log-table" hidden>
+      <thead><tr><th>Время</th><th>Закупка</th><th>Позиция</th><th>Этап</th><th>Результат</th></tr></thead>
+      <tbody id="search-log-events"></tbody>
+    </table>
+  </div>
+</section>
+<script src="/static/search-log.js" defer></script>
+{% endblock %}

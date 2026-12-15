@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+{% set n = item.notice %}{% set r = item.result %}
+{% block title %}{{ n.title }} · Tender Scanner{% endblock %}
+{% block crumb %}Извещение № {{ n.number }}{% endblock %}
+{% block content %}
+<header class="page-header detail-header"><div>
+  <div class="context">Извещение № {{ n.number }}</div>
+  <h1>{{ n.title }}</h1><p><span class="status {{ 'verified' if item.ready_for_review else r.status }}">{{ 'Пора проверить вручную' if item.ready_for_review else statuses.get(r.status,r.status) }}</span> <span class="detail-note">{{ r.reason }}</span></p>
+  </div><a class="button secondary" href="{{ n.url }}" rel="noreferrer" target="_blank">Карточка ЕИС ↗</a>
+</header>
+{% set budget = r.get('purchase_budget') or {} %}
+{% set offer_groups = r.get('matches') or {} %}
+<dl class="facts ui-summary" aria-label="Сводка закупки">
+  <div><dt>НМЦК</dt><dd>{{ n.nmck|rub }}</dd></div>
+  <div><dt>Лимит на товары · {{ budget.max_percent or 50 }}%</dt><dd>{{ budget.get("maximum")|rub }}</dd></div>
+  <div><dt>Товары на весь объём</dt><dd>{{ budget.total|rub if budget.total else 'Комплект не подтверждён' }}</dd></div>
+  {% if n.deadline %}<div><dt>Приём заявок до</dt><dd>{{ n.deadline|dt }}</dd></div>{% endif %}
+</dl>
+<p class="search-badge-line"><a class="search-badge search-{{ item.search_state }}" href="/search-log?number={{ n.number }}">{{ search_badges[item.search_state] }}</a></p>
+<nav class="detail-actions ui-primary-actions" aria-label="Действия по закупке">
+  <a class="button primary" href="#supplier-offers">Смотреть товары</a>
+  <a class="button secondary" href="/search-log?number={{ n.number }}">Ход поиска Codex</a>
+  <a class="button secondary" href="#procurement-details">Условия и документы</a>
+</nav>
+<details class="panel ui-disclosure"><summary>Обновление, экспорт и другие действия</summary>
+<div class="detail-actions">
+  <form method="post" action="/notice/{{ n.number }}/action">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="button secondary" name="action" value="refresh" type="submit">Обновить извещение</button>
+    <button class="button secondary" name="action" value="products" type="submit">Запустить встроенный поиск</button>
+    <button class="button secondary" name="action" value="excluded" type="submit">{{ 'Вернуть закупку' if item.excluded else 'Исключить закупку' }}</button>
+  </form>
+  {% if documents %}<a class="button secondary" href="/notice/{{ n.number }}/documents.zip">Скачать документы</a>{% endif %}
+  <details class="dropdown"><summary class="button secondary">Экспортировать отчёт</summary><div class="dropdown-menu">{% for ext in ['xlsx','csv','json','html'] %}<a href="/export/{{ ext }}?number={{ n.number }}">{{ ext|upper }}</a>{% endfor %}</div></details>
+</div>
+</details>
+<section class="panel detail-section" id="supplier-offers"><h2>Товары и поставщики</h2>
+  {% if item.rejected_offer_count %}<p>Отбраковано по ТЗ: {{ item.rejected_offer_count }}</p>{% endif %}
+  {% for p in r.get('positions', []) %}
+  <details class="data-details ui-position" open>
+    {% set qty = p.quantity|string %}
+    {% set candidates = offer_groups.get(p.key, []) %}
+    <summary>{{ p.name }} · {{ qty.rstrip('0').rstrip('.') if '.' in qty else qty }} {{ p.unit }} <small>Предложений: {{ candidates|length }}</small></summary>
+    <details class="data-details"><summary>Требования ТЗ</summary>
+    {% if p.evidence %}<blockquote>{{ p.evidence.quote }}<small>{{ p.evidence.document }} · {{ p.evidence.section or '—' }}{% if p.evidence.url %} · <a href="{{ p.evidence.url }}" target="_blank" rel="noreferrer">Источник ↗</a>{% endif %}</small></blockquote>{% endif %}
+    <dl class="facts"><div><dt>ОКПД2 · КТРУ</dt><dd>{{ p.okpd2 or '—' }} · {{ p.ktru or '—' }}</dd></div><div><dt>Модель и артикул</dt><dd>{{ p.model or '—' }} · {{ p.sku or '—' }}</dd></div><div><dt>Допустимость эквивалентов</dt><dd>{{ p.equivalents|tri }}</dd></div><div><dt>Документы товара</dt><dd>{{ p.certificate_types|join(', ') or '—' }}</dd></div></dl>
+    {% if p.requirements %}<ul class="plain-list">{% for requirement in p.requirements %}<li>{{ requirement.name }} · {{ requirement.value }} {{ requirement.unit or '' }}{% if requirement.upper %} — {{ requirement.upper }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+    </details>
+    {% for match in candidates %}{% set o=match.offer %}
+    <article class="ui-offer">
+      <div class="ui-offer-heading">
+        <h3><a href="{{ o.url }}" target="_blank" rel="noreferrer">{{ o.name }} ↗</a></h3>
+        <strong>{{ (o.price or o.wholesale_price)|rub }}</strong>
+      </div>
+      <p>{{ o.supplier }}{% if o.sku %} · Артикул {{ o.sku }}{% endif %}{% if o.pack_size is not none %} · Фасовка {% set pack = o.pack_size|string %}{{ pack.rstrip('0').rstrip('.') if '.' in pack else pack }} {{ o.unit or '' }}{% endif %}</p>
+      {% if match.issues %}<p class="ui-offer-warning">{{ match.issues|join(' · ') }}</p>{% endif %}
+      {% include "offer_comparison.html" %}
+      {% set reviewable = match.checks|selectattr('review_key','defined')|list %}
+      {% if reviewable %}
+      <div class="table-scroll">
+        <table class="listing"><thead><tr><th>Требование ТЗ</th><th>Ваша проверка</th></tr></thead><tbody>
+        {% for check in reviewable %}
+          <tr><td>{{ check.name }} · {{ check.expected.value }}{% if check.expected.unit %} {{ check.expected.unit }}{% endif %}</td><td>
+            <form method="post" action="/notice/{{ n.number }}/review" class="detail-actions" aria-label="Проверка: {{ check.name }}">
+              <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="review_key" value="{{ check.review_key }}">
+              {% if check.manual %}<strong>{{ 'Соответствует · вручную' if check.status == 'pass' else 'Не соответствует · вручную' }}</strong>
+              <button class="button secondary" name="decision" value="reset">Сбросить ответ</button>
+              {% else %}
+              {% if check.requires_country %}<input type="text" name="country" value="{{ check.actual or '' }}" maxlength="60" placeholder="Например, Китай" aria-label="Страна производства">{% endif %}
+              <button class="button secondary" name="decision" value="pass">✓ Соответствует</button>
+              <button class="button secondary" name="decision" value="fail">✕ Не соответствует</button>{% endif %}
+            </form>
+          </td></tr>
+        {% endfor %}
+        </tbody></table>
+      </div>
+      {% endif %}
+      <details class="data-details"><summary>Характеристики и источники</summary>
+      <p>Проверено {{ o.checked_at|dt }} · {{ o.country or 'Страна неизвестна' }}</p>
+      <dl class="facts"><div><dt>ИНН и юрлицо</dt><dd>{{ o.inn or '—' }} · {{ o.entity_verified|tri }} <a href="https://egrul.nalog.ru/" target="_blank" rel="noreferrer">ФНС ↗</a></dd></div>
+      <div><dt>Оптовая цена</dt><dd>{{ o.wholesale_price|rub }}{% if o.wholesale_min_packs %} · от {{ o.wholesale_min_packs }} упак.{% endif %}</dd></div>
+      <div><dt>Необходимый объём</dt><dd>{{ match.packs if match.packs is not none else '—' }} упак.</dd></div><div><dt>Доступный объём</dt><dd>{{ match.stock if match.stock is not none else '—' }} упак.</dd></div>
+      <div><dt>Доставка</dt><dd>{{ o.delivery_cost|rub }} · {{ (o.delivery_days ~ ' дн.') if o.delivery_days is not none else '—' }}</dd></div><div><dt>НДС в цене</dt><dd>{{ o.vat_included|tri }}</dd></div><div><dt>Контакты</dt><dd>{{ o.phone or '—' }} · {{ o.email or '—' }}</dd></div>
+      <div><dt>Реестровый номер</dt><dd>{{ o.registry_number or '—' }}</dd></div></dl>
+      {% if o.evidence or o.origin_evidence %}<details class="data-details"><summary>Источники по товару</summary>
+        {% set proofs = o.evidence.values()|list + ([o.origin_evidence] if o.origin_evidence else []) %}
+        {% for proof in proofs %}<blockquote>{{ proof.quote }}<small>{{ proof.document }} · {{ proof.observed_at|dt }}{% if proof.url %} · <a href="{{ proof.url }}" target="_blank" rel="noreferrer">Источник ↗</a>{% endif %}</small></blockquote>{% endfor %}
+      </details>{% endif %}
+    </details>
+    </article>
+    {% else %}<p>По этой позиции товарных предложений пока не найдено.</p>{% endfor %}
+  </details>
+  {% else %}<p>Структурированные позиции ещё не подтверждены.</p>{% endfor %}
+  {% if item.manual_rejections %}
+  <details class="data-details"><summary>Отбраковано вручную ({{ item.manual_rejections|length }})</summary>
+    {% for review in item.manual_rejections %}
+    <form method="post" action="/notice/{{ n.number }}/review" class="detail-actions">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="review_key" value="{{ review.review_key }}">
+      <span>{{ review.position }} · {{ review.product }} · {{ review.supplier }} · {{ review.name }}</span>
+      <button class="button secondary" name="decision" value="reset">Сбросить ответ</button>
+    </form>
+    {% endfor %}
+  </details>
+  {% endif %}
+</section>
+{% if r.get('purchase_budget') %}{% set b = r.purchase_budget %}
+<section class="panel detail-section" id="purchase-budget"><h2>Стоимость комплекта</h2>
+  <p><strong>{{ b.status or 'Стоимость комплекта товаров не подтверждена' }}</strong></p>
+  {% if b.policy == 'goods_price' and b.purchases %}
+  <dl class="facts">
+    <div><dt>Стоимость всех товаров</dt><dd>{{ b.total|rub }} · {{ b.share }}% НМЦК</dd></div>
+    <div><dt>{{ 'Остаток до лимита' if b.within_limit else 'Превышение лимита' }}</dt><dd>{{ b.difference|rub }}</dd></div>
+  </dl>
+  <div class="table-scroll"><table><thead><tr><th>Позиция</th><th>Товар</th><th>Поставщик</th><th>Стоимость</th><th>Наличие</th></tr></thead><tbody>
+  {% for item in b.purchases %}
+    <tr><td>{{ item.position }}</td><td><a href="{{ item.url }}" target="_blank" rel="noreferrer">{{ item.product }} ↗</a> {{ item.model or '' }} {{ item.sku or '' }}</td>
+    <td>{{ item.supplier }}</td><td>{{ item.packs }} упак. × {{ item.unit_price|rub }} = {{ item.total|rub }}</td>
+    <td>{{ item.stock }} упак.</td></tr>
+  {% endfor %}
+  </tbody></table></div>
+  {% if b.worksheet_margin %}{% set m = b.worksheet_margin %}
+  <section class="ui-offer">
+    <h3>Прибыль по дорогим вариантам товаров</h3>
+    <dl class="facts">
+      <div><dt>Закупка товаров</dt><dd>{{ m.goods|rub }}</dd></div>
+      <div><dt>Доставка</dt><dd>{{ m.delivery|rub }}</dd></div>
+      <div><dt>Инспектор</dt><dd>{{ m.inspector|rub }}</dd></div>
+      <div><dt>Учтённые расходы с резервом {{ m.reserve_percent }}%</dt><dd>{{ m.expenses|rub }}</dd></div>
+      <div><dt>Прогноз цены контракта</dt><dd>{{ m.contract|rub }}</dd></div>
+      <div><dt>УСН {{ m.tax_percent }}%</dt><dd>{{ m.tax|rub }}</dd></div>
+      <div><dt>{{ 'Прибыль по известным расходам' if m.estimate else 'Расчётная чистая прибыль' }}</dt><dd>{{ m.profit|rub }} · {{ m.margin_percent }}%</dd></div>
+    </dl>
+    <p>Прогноз снижения на торгах {{ m.auction_discount_percent }}%. Поправка по импорту {{ m.import_discount_percent }}%.</p>
+    {% if m.estimate %}<p class="ui-offer-warning">Не все расходы подтверждены. Итог изменится после уточнения.</p>{% endif %}
+    <details class="data-details"><summary>Какие цены вошли в расчёт</summary>
+      <ul class="plain-list">{% for purchase in m.purchases %}<li><a href="{{ purchase.url }}" rel="noreferrer" target="_blank">{{ purchase.product }} ↗</a> · {{ purchase.supplier }} · {{ purchase.packs }} × {{ purchase.price|rub }} = {{ purchase.total|rub }}</li>{% endfor %}</ul>
+    </details>
+  </section>
+  {% endif %}
+  {% elif b.issues %}<ul class="plain-list warnings">{% for issue in b.issues %}<li>{{ issue }}</li>{% endfor %}</ul>
+  {% else %}<p>Нужна проверка ТЗ, цены и количества товаров.</p>{% endif %}
+</section>
+{% endif %}
+<details class="panel ui-disclosure"><summary>Условия закупки и документы</summary>
+<div class="detail-grid" id="procurement-details">
+  <section class="panel detail-section"><h2>Общая информация</h2>
+    <dl class="facts">{% for name,label in [('nmck','НМЦК'),('customer','Заказчик'),('customer_inn','ИНН заказчика'),('method','Способ закупки'),('delivery_address','Адрес поставки'),('delivery_term','Срок поставки'),('published_at','Публикация'),('updated_at','Последнее изменение'),('deadline','Окончание подачи'),('payment_terms','Условия оплаты'),('advance_terms','Аванс'),('acceptance','Приёмка'),('warranty','Гарантия'),('penalties','Санкции'),('obligations','Обязательства')] %}
+    <div><dt>{{ label }}</dt><dd>{% if name.endswith('_at') or name == 'deadline' %}{{ n[name]|dt }}{% elif name=='nmck' %}{{ n[name]|rub }}{% else %}{{ n[name] or '—' }}{% endif %}</dd></div>{% endfor %}
+    {% if n.platform_url %}<div><dt>Электронная площадка</dt><dd><a href="{{ n.platform_url }}" target="_blank" rel="noreferrer">Перейти ↗</a></dd></div>{% endif %}
+    <div><dt>Осталось для подачи</dt><dd>{{ n.deadline|interval }}</dd></div></dl>
+  </section>
+  <section class="panel detail-section"><h2>Участие и национальный режим</h2>
+    <dl class="facts">{% for name,label in [('requires_license','Лицензия участника'),('requires_sro','Членство в СРО'),('requires_experience','Специальный опыт'),('smp_sonko','Только для СМП и СОНКО')] %}<div><dt>{{ label }}</dt><dd>{{ n[name]|tri }}</dd></div>{% endfor %}
+    {% for name,label in [('bid_security','Обеспечение заявки'),('contract_security','Обеспечение исполнения'),('warranty_security','Обеспечение гарантии'),('participation_notes','Дополнительные требования'),('origin_confirmation_rules','Документы о происхождении')] %}<div><dt>{{ label }}</dt><dd>{{ n[name] or '—' }}</dd></div>{% endfor %}
+    <div><dt>Мера национального режима</dt><dd>{{ regime.get(n.regime,n.regime) }}</dd></div></dl>
+    {% for proof in n.regime_evidence %}<blockquote>{{ proof.quote }}<small>{{ proof.document }} · {{ proof.section or 'Раздел не указан' }} · {{ proof.observed_at|dt }} {% if proof.url %}<a href="{{ proof.url }}" target="_blank" rel="noreferrer">Источник ↗</a>{% endif %}</small></blockquote>{% endfor %}
+    <div class="links"><a href="{{ art14 }}" target="_blank" rel="noreferrer">Ст. 14 44-ФЗ ↗</a><a href="{{ decree }}" target="_blank" rel="noreferrer">Постановление № 1875 ↗</a></div>
+  </section>
+</div>
+<section class="panel detail-section"><h2>Документация</h2>
+  {% if documents %}<ul class="plain-list">{% for doc in documents %}<li>
+    {% if doc.sha %}<a href="/notice/{{ n.number }}/file/{{ doc.sha }}">{{ doc.name }}</a>{% else %}{{ doc.name }}{% endif %}
+    <span class="muted"> · {{ doc.checked|dt }}{% if doc.error %} · {{ doc.error }}{% endif %}</span>
+    {% if doc.ref.startswith('http') %}<a href="{{ doc.ref }}" target="_blank" rel="noreferrer">Источник ↗</a>{% endif %}
+  </li>{% endfor %}</ul>{% elif n.documents %}<ul class="plain-list">{% for doc in n.documents %}<li>{{ doc.name }}{% if doc.url %} <a href="{{ doc.url }}" rel="noreferrer" target="_blank">Источник ↗</a>{% endif %}</li>{% endfor %}</ul>{% else %}<p>Документы ещё не получены.</p>{% endif %}
+</section>
+</details>
+<details class="panel ui-disclosure"><summary>Финансовый анализ, риски и история</summary>
+<section class="panel detail-section" id="scenarios"><h2>Сценарии исполнения и финансовый анализ</h2>
+  {% for item_s in r.get('scenarios', []) %}{% set f=item_s.finance %}
+  <details class="data-details" open>
+    <summary>{{ cases[item_s.type] }} · {{ 'один поставщик' if item_s.single else 'несколько поставщиков' }} · {{ f.merchandise|rub }} · {{ f.share }}%</summary>
+    <dl class="facts"><div><dt>Преимущество</dt><dd>{{ item_s.advantage|tri }}</dd></div><div><dt>Страны происхождения</dt><dd>{{ item_s.origins|join(', ') }}</dd></div>
+    <div><dt>Доставка и импорт</dt><dd>{{ f.delivery|rub }}</dd></div><div><dt>Себестоимость от / до</dt><dd>{{ f.cost_low|rub }} / {{ f.cost_high|rub }}</dd></div>
+    <div><dt>Безубыточная цена до налогов</dt><dd>{{ f.break_even|rub }}</dd></div><div><dt>Максимальное снижение</dt><dd>{{ (f.max_discount ~ '%') if f.max_discount is not none else '—' }}</dd></div>
+    <div><dt>Цена для целевой прибыли до налогов</dt><dd>{{ f.target_bid|rub }}</dd></div><div><dt>Оборотный капитал</dt><dd>{{ f.projection.capital_low|rub }} / {{ f.projection.capital_high|rub }} {{ r.get('capital_class') or '' }}</dd></div></dl>
+    <div class="table-scroll"><table><thead><tr>{% for field in ['Снижение','Цена контракта','Оценочная цена','Прибыль от','Прибыль до','После налогов от','Маржа','Капитал до','Порог конкуренции иностранной заявки','Ст. 37'] %}<th>{{ field }}</th>{% endfor %}</tr></thead><tbody>
+    {% for bid in f.bids %}<tr><td>{{ bid.discount }}%</td><td>{{ bid.contract_price|rub }}</td><td>{{ bid.evaluated_price|rub }}</td>
+      <td>{{ bid.profit_low|rub }}</td><td>{{ bid.profit_high|rub }}</td><td>{{ bid.net_profit_low|rub }}</td><td>{{ (bid.margin_low ~ '%') if bid.margin_low is not none else '—' }}</td>
+      <td>{{ bid.capital_high|rub }}</td><td>{{ bid.foreign_parity_against_eligible_same_bid|rub }}</td><td>{{ bid.antidumping|tri }}</td></tr>{% endfor %}</tbody></table></div>
+    <ul class="plain-list">{% for purchase in item_s.purchase %}<li><a href="{{ purchase.url }}" rel="noreferrer" target="_blank">{{ purchase.supplier }}</a> · {{ purchase.packs }} упак. · {{ purchase.total|rub }}</li>{% endfor %}</ul>
+    {% if f.warnings %}<ul class="plain-list warnings">{% for warning in f.warnings %}<li>{{ warning }}</li>{% endfor %}</ul>{% endif %}
+  </details>
+  {% else %}<p>Сценарии появятся после проверки полного объёма по всем позициям.</p>{% endfor %}
+</section>
+<div class="detail-grid">
+<section class="panel detail-section"><h2>Конкуренция</h2>
+  {% if r.get('competition') %}{% set c=r.competition %}
+  <dl class="facts"><div><dt>Уровень</dt><dd>{{ competition[c.level] }}</dd></div><div><dt>Аналогичных контрактов</dt><dd>{{ c.sample }}</dd></div>
+    <div><dt>Медиана участников</dt><dd>{{ c.participants_median if c.participants_median is not none else '—' }}</dd></div>
+    <div><dt>Медиана допущенных заявок</dt><dd>{{ c.accepted_median if c.accepted_median is not none else '—' }}</dd></div>
+    <div><dt>Среднее / медианное снижение</dt><dd>{{ c.discount_mean or '—' }} / {{ c.discount_median or '—' }}</dd></div>
+    <div><dt>Контракты заказчика</dt><dd>{{ c.customer_history|length }}</dd></div></dl>
+  {% if c.references %}<ul class="plain-list">{% for history_ref in c.references %}<li><a href="{{ history_ref.url }}" rel="noreferrer">{{ history_ref.number }}</a> · {{ history_ref.price|rub }} · {{ history_ref.supplier or 'Победитель не указан' }}</li>{% endfor %}</ul>{% endif %}
+  {% else %}<p>Недостаточно данных.</p>{% endif %}
+</section>
+<section class="panel detail-section"><h2>Риски и заключение</h2>
+  <p>{{ statuses.get(r.status,r.status) }}{% if r.reason %} · {{ r.reason }}{% endif %}</p>
+  <dl class="facts"><div><dt>Рейтинг</dt><dd>{{ (r.rating ~ ' / 100') if r.get('rating') is not none else '—' }}</dd></div><div><dt>Сложность</dt><dd>{{ (r.difficulty ~ ' / 10') if r.get('difficulty') else '—' }}</dd></div></dl>
+  {% if r.get('risks') %}<ul class="plain-list">{% for risk in r.risks %}<li>{{ risk }}</li>{% endfor %}</ul>{% endif %}
+  {% if r.get('analysis_at') %}<small>Анализ выполнен {{ r.analysis_at|dt }}</small>{% endif %}
+</section>
+</div>
+<section class="panel detail-section"><h2>Источники и история извещения</h2>
+  {% for field, proof in n.evidence.items() %}<blockquote>{{ proof.quote }}<small>{{ proof.document }} · {{ proof.observed_at|dt }} {% if proof.url %}<a href="{{ proof.url }}" target="_blank" rel="noreferrer">Источник ↗</a>{% endif %}</small></blockquote>{% endfor %}
+  {% for version in history %}<details class="data-details"><summary>Версия от {{ version.version|dt }}</summary><pre>{{ version.payload }}</pre></details>{% endfor %}
+</section>
+</details>
+{% endblock %}

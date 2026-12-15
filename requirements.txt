@@ -1,0 +1,21 @@
+fastapi>=0.116,<1
+uvicorn>=0.35,<1
+httpx[socks]>=0.28,<1
+beautifulsoup4>=4.13,<5
+pydantic>=2.11,<3
+PyYAML>=6,<7
+python-dotenv>=1.1,<2
+Jinja2>=3.1,<4
+python-multipart>=0.0.20,<1
+PyMuPDF>=1.26,<2
+python-docx>=1.2,<2
+openpyxl>=3.1,<4
+xlrd>=2,<3
+rarfile>=4,<5
+defusedxml>=0.7,<1
+playwright>=1.52,<2
+pytest>=8.4,<10
+
+pycountry>=24.6,<27
+protego>=0.5,<1
+truststore>=0.10,<1; sys_platform == "darwin"

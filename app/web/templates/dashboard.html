@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="page-header">
+  <div>
+    <h1>Обзор закупок</h1>
+    <p>{{ config.delivery_city or "Все регионы" }} · {{ config.procurement_law }} · до {{ config.max_nmck|rub }}</p>
+  </div>
+  <div class="header-actions">
+    <details class="dropdown">
+      <summary class="button secondary">Экспорт <span class="chevron" aria-hidden="true"></span></summary>
+      <div class="dropdown-menu">{% for ext in ['xlsx','csv','json','html'] %}<a href="/export/{{ ext }}?{{ request.url.include_query_params(tab=tab).query }}">{{ ext|upper }}</a>{% endfor %}</div>
+    </details>
+    <form method="post" action="/scan"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button primary" type="submit">Загрузить закупки из ЕИС</button></form>
+  </div>
+</header>
+{% set eis = (source_records|selectattr('name','equalto','ЕИС · API')|first) or (source_records|selectattr('name','equalto','ЕИС')|first) %}
+{% if run and run.state == 'working' %}
+<div class="notice-banner running" role="status" data-running="true"><div><strong id="stage">{{ run.progress.stage }}</strong><p id="run-count">Обработано {{ run.progress.processed }}</p></div><a href="/sources">Обновление ЕИС</a></div>
+{% elif eis and eis.state in ['error','paused','partial'] %}
+<div class="notice-banner" role="status"><div><strong>{% if eis.state == 'paused' %}Получение данных из ЕИС приостановлено{% else %}ЕИС не ответила на обновление{% endif %}</strong><p>{{ eis.message }}. Данные можно добавить через импорт.</p></div><a href="/sources">Состояние источников</a></div>
+{% endif %}
+<section class="table-panel" aria-label="Результаты поиска">
+    <div class="category-scroll">
+    <nav class="tabs" aria-label="Категории закупок">
+      {% for key in ['all','with_offers','in_budget','verified'] %}
+        <a class="tab {{ 'selected' if tab == key else '' }}" href="/?tab={{ key }}" {% if tab == key %}aria-current="page"{% endif %}>{{ tabs[key] }}<span>{{ counts[key] }}</span></a>
+      {% endfor %}
+    </nav>
+  </div>
+  <form class="filters" method="get" action="/">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <label class="sr-only" for="search">Поиск закупок</label><div class="search-input"><input id="search" name="q" value="{{ request.query_params.get('q', '') }}" placeholder="Название, номер извещения или заказчик"></div>
+    <div class="filter-actions">
+      <select aria-label="Сортировка" name="sort">
+        {% for val,label in sorts.items() %}<option value="{{ val }}" {{ 'selected' if request.query_params.get('sort','rating') == val else '' }}>{{ label }}</option>{% endfor %}
+      </select>
+      <details class="filter-popup">
+        <summary class="button secondary">Фильтры</summary>
+        <div class="filter-content">
+          <div class="filter-grid">
+            {% for name,label in [('nmck','НМЦК'),('merchandise','Товары'),('share','Доля, %'),('profit','Прибыль'),('capital','Капитал'),('suppliers','Поставщики'),('difficulty','Сложность'),('rating','Рейтинг')] %}
+            <fieldset><legend>{{ label }}</legend><div class="inline-fields"><input name="{{ name }}_min" aria-label="{{ label }}, от" inputmode="decimal" placeholder="От" value="{{ request.query_params.get(name ~ '_min','') }}"><input name="{{ name }}_max" aria-label="{{ label }}, до" inputmode="decimal" placeholder="До" value="{{ request.query_params.get(name ~ '_max','') }}"></div></fieldset>
+            {% endfor %}
+            <label>Срок подачи от<input type="date" name="deadline_min" value="{{ request.query_params.get('deadline_min','') }}"></label>
+            <label>Срок подачи до<input type="date" name="deadline_max" value="{{ request.query_params.get('deadline_max','') }}"></label>
+            <label>Страна<input name="origin" placeholder="RU, CN, BY" value="{{ request.query_params.get('origin','') }}"></label>
+            <label>Преимущество<select name="advantage"><option value="">Любое</option>{% for val,label in [('yes','Есть'),('no','Нет'),('unknown','Не подтверждено')] %}<option value="{{ val }}" {{ 'selected' if request.query_params.get('advantage') == val }}>{{ label }}</option>{% endfor %}</select></label>
+            <label>Конкуренция<select name="competition"><option value="">Любая</option>{% for val,label in competition.items() %}<option value="{{ val }}" {{ 'selected' if request.query_params.get('competition') == val }}>{{ label }}</option>{% endfor %}</select></label>
+            <label>Статус<select name="status"><option value="">Любой</option>{% for val,label in statuses.items() if val != 'excluded' %}<option value="{{ val }}" {{ 'selected' if request.query_params.get('status') == val }}>{{ label }}</option>{% endfor %}</select></label>
+            <label>Порядок<select name="direction"><option value="desc">По убыванию</option><option value="asc" {{ 'selected' if request.query_params.get('direction') == 'asc' }}>По возрастанию</option></select></label>
+          </div>
+          <div class="filter-submit"><a href="/?tab={{ tab }}">Сбросить</a><button type="submit" class="button primary">Применить фильтры</button></div>
+        </div>
+      </details>
+      <button class="button search-button" type="submit">Найти</button>
+    </div>
+  </form>
+  <div id="scan-results">
+  {% if show_inline and rows %}
+  {% if show_partial %}<div class="notice-banner" role="status"><div><strong>Полного комплекта в пределах {{ config.purchase_cost_max_percent }}% НМЦК пока нет</strong><p>Ниже — уже найденные предложения по отдельным позициям.</p></div></div>{% endif %}
+  {% for item in rows %}
+    {% set n = item.notice %}{% set r = item.result %}{% set v = item['values'] %}
+    <article class="panel detail-section notice-card" id="notice-{{ n.number }}" aria-labelledby="heading-{{ n.number }}">
+      <header class="notice-card-heading">
+      <h3 id="heading-{{ n.number }}"><a href="/notice/{{ n.number }}">{{ n.title }}</a></h3>
+      <p class="notice-meta">№ {{ n.number }} · <a class="search-badge search-{{ item.search_state }}" href="/search-log?number={{ n.number }}">{{ search_badges[item.search_state] }}</a>{% if item.ready_for_review %} · <strong class="status verified">Пора проверить вручную</strong>{% elif r.reason and r.status != "queued" %} · <span title="{{ r.reason }}">{{ statuses.get(r.status, r.status) }}</span>{% endif %} · <a href="{{ n.url }}" target="_blank" rel="noreferrer">ЕИС ↗</a></p>
+      </header>
+      <dl class="facts notice-card-facts">
+        <div><dt>НМЦК</dt><dd>{{ v.nmck|rub }}</dd></div>
+        <div><dt>Срок подачи</dt><dd>{{ v.deadline|dt }}</dd></div>
+        {% if v.merchandise is not none %}<div><dt>Стоимость всех товаров</dt><dd>{{ v.merchandise|rub }}{% if v.share is not none %} · {{ v.share }}% НМЦК{% if r.get('purchase_budget', {}).get('within_target') %} · целевые 20–40%{% endif %}{% endif %}</dd></div>{% endif %}
+        {% if v.profit is not none %}<div><dt>{{ 'Прибыль по известным расходам' if r.get('purchase_budget', {}).get('worksheet_margin', {}).get('estimate') else 'Расчётная прибыль' }}</dt><dd>{{ v.profit|rub }}</dd></div>{% endif %}
+        {% set finance = (r.best or {}).get('finance', {}) %}
+        {% if finance.get('capital_complete') and v.capital is not none and v.capital|float <= config.max_working_capital|float %}
+          <div><dt>Небольшой оборотный капитал</dt><dd>{{ v.capital|rub }}</dd></div>
+        {% endif %}
+      </dl>
+      {% if item.recent_search %}
+      <div class="notice-search-summary">
+        <h4>Последние шаги поиска</h4>
+        <ul class="plain-list">
+        {% for event in item.recent_search|unique(attribute="note")|list|reverse %}
+          <li><time datetime="{{ event.created }}">{{ event.created|dt }}</time> · {% if event.position %}{{ event.position }} · {% endif %}{{ event.note }}</li>
+        {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+      {% if item.rejected_offer_count %}<p>Отбраковано по ТЗ: {{ item.rejected_offer_count }}</p>{% endif %}
+      {% if item.offer_count %}
+      {% for p in r.get('positions', []) %}
+        <h4>{{ p.name }} · {% set qty = p.quantity|string %}{{ qty.rstrip('0').rstrip('.') if '.' in qty else qty }} {{ p.unit }}</h4>
+        {% set candidates = r.get('matches', {}).get(p.key, []) %}
+        {% if candidates %}
+        <div class="table-scroll"><table class="listing">
+          <thead><tr><th scope="col">Товар и поставщик</th><th scope="col">Цена на сайте</th><th scope="col">Замечания сканера</th></tr></thead>
+          <tbody>
+          {% for match in candidates %}{% set o = match.offer %}
+            <tr>
+              <td><a href="{{ o.url }}" target="_blank" rel="noreferrer">{{ o.name }} ↗</a><small>{{ o.supplier }}</small></td>
+              <td>{% if o.price is not none %}{{ o.price|rub }}{% elif o.wholesale_price is not none %}{{ o.wholesale_price|rub }} оптом{% else %}Цена не указана{% endif %}
+                {% if o.evidence.get('pack_size') and o.pack_size %}<small>В единице продажи: {% set pack = o.pack_size|string %}{{ pack.rstrip('0').rstrip('.') if '.' in pack else pack }} {{ o.unit or '' }}</small>{% endif %}
+                {% if o.stock_packs is not none %}<small>Остаток: {{ o.stock_packs }} ед. продажи</small>{% endif %}
+                {% for label in ('Остаток на складе по сайту', 'Доставка по данным сайта') %}
+                  {% if o.attributes.get(label) %}<small>{{ o.attributes[label] }}</small>{% endif %}
+                {% endfor %}
+              </td>
+              <td><strong>{{ match.quality }}</strong>{% if match.issues %}<ul class="plain-list warnings">{% for issue in match.issues %}<li>{{ issue }}</li>{% endfor %}</ul>{% else %}Замечаний нет{% endif %}</td>
+            </tr>
+            <tr class="offer-comparison-row"><td colspan="3">{% include "offer_comparison.html" %}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table></div>
+        {% else %}<p>По этой позиции предложений пока нет.</p>{% endif %}
+      {% endfor %}
+      {% endif %}
+    </article>
+  {% endfor %}
+  {% else %}
+  <div class="table-scroll">
+    <table class="listing">
+      <thead><tr>{% for title in ['Рейтинг','Закупка','НМЦК','Товары','Доля','Страна','Преимущество','Себестоимость','Прибыль','Капитал','Сложность','Конкуренция','Поставщики','Срок подачи','Статус','ЕИС'] %}<th scope="col">{{ title }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for item in rows %}
+        {% set n=item.notice %}{% set r=item.result %}{% set v=item['values'] %}{% set best=r.get('best') or {} %}{% set f=best.get('finance', {}) %}
+        <tr><td>{{ v.rating if v.rating is not none else '—' }}</td><td class="notice-name"><a href="/notice/{{ n.number }}">{{ n.title }}</a><small>№ {{ n.number }}</small><small><a class="search-badge search-{{ item.search_state }}" href="/search-log?number={{ n.number }}">{{ search_badges[item.search_state] }}</a></small>{% if item.offer_count %}<small><a href="/notice/{{ n.number }}#supplier-offers">Предложений: {{ item.offer_count }}</a></small>{% endif %}</td>
+          <td>{{ v.nmck|rub }}</td><td>{% if v.merchandise is not none %}<a href="/notice/{{ n.number }}#purchase-budget">{{ v.merchandise|rub }}</a>{% else %}—{% endif %}</td><td>{{ (v.share ~ '%') if v.share is not none else '—' }}</td>
+          <td>{{ v.origin or '—' }}</td><td>{{ best.get('advantage')|tri if best else '—' }}</td><td>{{ f.get('cost_high')|rub }}</td>
+          <td>{{ v.profit|rub }}</td><td>{{ v.capital|rub }}</td><td>{{ v.difficulty or '—' }}</td><td>{{ competition.get(v.competition,'—') }}</td>
+          <td>{{ v.suppliers if v.suppliers is not none else '—' }}</td><td>{{ v.deadline|dt }}<small>{{ v.deadline|interval }}</small></td>
+          <td><span class="status {{ 'verified' if item.ready_for_review else r.status }}">{{ 'Пора проверить вручную' if item.ready_for_review else statuses.get(r.status,r.status) }}</span></td><td><a href="{{ n.url }}" rel="noreferrer" target="_blank" aria-label="Открыть ЕИС">↗</a></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% if not rows %}
+  <div class="empty">
+    <h3>{% if tab == 'in_budget' and not request.query_params.get('q') and not counts.in_budget %}Пока нет полного комплекта в пределах {{ config.purchase_cost_max_percent }}% НМЦК{% elif request.query_params.get('q') or counts.all %}Нет закупок по выбранным условиям{% else %}В базе пока нет закупок{% endif %}</h3>
+    <p>{% if tab == 'in_budget' and not counts.in_budget and counts.with_offers %}По отдельным позициям товары уже найдены. Посмотрите цены и замечания сканера в предложениях.{% elif request.query_params.get('q') or counts.all %}Измените поисковый запрос или выберите другую категорию.{% else %}Запустите обновление ЕИС или импортируйте извещения и документацию, чтобы начать анализ.{% endif %}</p>
+    {% if request.query_params.get('q') or counts.all %}{% if tab == "in_budget" and counts.with_offers %}<a class="button secondary" href="/?tab=with_offers">Посмотреть найденные предложения ({{ counts.with_offers }})</a>{% else %}<a class="button secondary" href="/?tab=all">Показать все закупки</a>{% endif %}{% else %}<a class="button secondary" href="/import">Перейти к импорту</a>{% endif %}
+  </div>
+  {% endif %}
+  <footer class="table-footer"><span>{% if show_partial %}Закупок с найденными предложениями: {{ rows|length }}{% else %}Показано {{ rows|length }} из {{ counts[tab] }}{% endif %}</span></footer>
+  </div>
+</section>
+{% endblock %}

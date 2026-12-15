@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>{% block title %}Tender Scanner{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/dashboard.js"></script>
+</head>
+<body>
+  <a class="skip" href="#content">Перейти к содержанию</a>
+  <aside class="sidebar" aria-label="Навигация">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b></span>
+      <span>Tender<span class="brand-light"> Scanner</span></span>
+    </a>
+    <nav class="nav-group" aria-label="Разделы">
+      <a class="nav-link {{ 'active' if active == 'dashboard' else '' }}" {% if active == 'dashboard' %}aria-current="page"{% endif %} href="/"><span class="nav-icon grid" aria-hidden="true"></span>Закупки</a>
+      <a class="nav-link {{ 'active' if active == 'search_log' else '' }}" {% if active == 'search_log' %}aria-current="page"{% endif %} href="/search-log"><span class="nav-icon broadcast" aria-hidden="true">◉</span>Ход поиска</a>
+      <a class="nav-link {{ 'active' if active == 'sources' else '' }}" {% if active == 'sources' %}aria-current="page"{% endif %} href="/sources"><span class="nav-icon broadcast" aria-hidden="true">◉</span>Источники</a>
+      <a class="nav-link {{ 'active' if active == 'import' else '' }}" {% if active == 'import' %}aria-current="page"{% endif %} href="/import"><span class="nav-icon import" aria-hidden="true">↓</span>Импорт данных</a>
+      <a class="nav-link {{ 'active' if active == 'settings' else '' }}" {% if active == 'settings' %}aria-current="page"{% endif %} href="/settings"><span class="nav-icon gear" aria-hidden="true">⚙</span>Настройки</a>
+      {% if release %}<a class="nav-link" href="/download-project">Скачать проект</a>{% endif %}
+    </nav>
+  </aside>
+  <main id="content" class="main">
+    <div class="page">
+      {% if request.query_params.get('message') %}<div class="toast" role="status">{{ request.query_params.get('message') }}</div>{% endif %}
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+</body>
+</html>

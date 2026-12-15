@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Источники · Tender Scanner{% endblock %}
+{% block crumb %}Источники{% endblock %}
+{% block content %}
+<header class="page-header"><div><h1>Источники</h1><p>Доступность площадок, последние запросы и ход обновления.</p></div>
+  <form method="post" action="/scan"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button primary" type="submit"><span class="reload-symbol" aria-hidden="true">↻</span>Обновить закупки</button></form>
+</header>
+<section class="panel detail-section">
+  <h2>Последнее обновление</h2>
+  {% if run %}<p role="status" {% if run.state == 'working' %}data-running="true"{% endif %}><strong id="stage">{{ run.progress.stage }}</strong> · {{ run.started|dt }}</p>
+  <div class="process-line">
+    {% for label, value in [('Получено извещений',run.progress.found),('Обработано',run.progress.processed),('С поставщиками',run.progress.with_suppliers),('Подтверждено',run.progress.verified)] %}
+    <div><span class="process-num">{{ value if value is not none else '—' }}</span><span>{{ label }}</span></div>
+    {% endfor %}
+  </div>
+  <p id="run-count" class="muted">{% if run.progress.found is none %}Количество полученных извещений неизвестно.{% endif %} Ошибки: {{ run.progress.errors }}.</p>
+  <details open><summary>Производительность</summary>
+    <dl class="facts">{% for key,label in [('received','Извещений до фильтрации'),('screened','Прошли фильтры'),('documents','Загрузок документов'),('products','Товаров с совпадением'),('suppliers','Поставщиков'),('confirmed_matches','Подтверждённых предложений'),('per_minute','Закупок в минуту'),('positions_per_minute','Позиций в минуту'),('average_seconds','Среднее время закупки, с'),('llm_requests','Запросов к модели'),('api_errors','Ошибок внешних запросов'),('cache_hit_percent','Попаданий в кэш, %')] %}
+      <div><dt>{{ label }}</dt><dd data-metric="{{ key }}">{{ run.progress.get(key) if run.progress.get(key) is not none else '—' }}</dd></div>
+    {% endfor %}</dl>
+    <ul id="scan-active">{% for number,phase in run.progress.get('active',{}).items() %}<li>№ {{ number }} · {{ phase }}</li>{% endfor %}</ul>
+  </details>
+  {% if run.progress.filter_counts %}<dl class="facts">{% for key,label in stages.items() %}<div><dt>{{ label }}</dt><dd>{{ run.progress.filter_counts.get(key, 0) }}</dd></div>{% endfor %}</dl>{% endif %}
+  {% else %}<p>Обновление ещё не запускалось.</p>{% endif %}
+</section>
+<section class="panel detail-section"><h2>Состояние источников</h2>
+  {% if sources %}<div class="table-scroll"><table><thead><tr><th>Источник</th><th>Состояние</th><th>Подробности</th><th>Проверено</th><th>Действие</th></tr></thead><tbody>
+  {% for item in sources %}<tr><td>{{ item.name }}</td><td><span class="status {{ item.state }}">{{ source_states.get(item.state,item.state) }}</span></td><td>{{ item.message }}</td><td>{{ item.checked|dt }}</td>
+  <td>{% if item.state == 'paused' %}<form method="post" action="/sources/resume"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="source" value="{{ item.name }}"><button type="submit" class="button secondary">Возобновить</button></form>{% else %}—{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<p>Источники ожидают первого запроса.</p>{% endif %}
+</section>
+{% endblock %}

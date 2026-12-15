@@ -1,0 +1,29 @@
+{% if match.checks %}
+<div class="table-scroll offer-comparison">
+  <table aria-label="Сравнение товара с ТЗ">
+    <thead><tr><th scope="col">Характеристика</th><th scope="col">Требование ТЗ</th><th scope="col">Найденный товар</th><th scope="col">Результат</th></tr></thead>
+    <tbody>
+    {% for check in match.checks %}
+      {% set expected = check.expected %}
+      {% set operators = {'ge':'не менее ', 'gt':'более ', 'le':'не более ', 'lt':'менее '} %}
+      {% set requirement_source = expected.get('evidence') %}
+      {% set product_source = o.evidence.get('attribute:' ~ check.name) or o.certificates.get(check.name) %}
+      <tr>
+        <th scope="row">{{ check.name }}{% if expected.get('mandatory') is sameas false %}<small>Необязательное</small>{% endif %}</th>
+        <td>{{ operators.get(expected.get('operator'), '') }}{{ expected.value }}{% if expected.upper %}–{{ expected.upper }}{% endif %}{% if expected.unit %} {{ expected.unit }}{% endif %}
+          {% if expected.alternatives %}<small>Допустимо также: {{ expected.alternatives|join(', ') }}</small>{% endif %}
+          {% if requirement_source %}<small>{% if requirement_source.url %}<a href="{{ requirement_source.url }}" target="_blank" rel="noreferrer">{{ requirement_source.document }} ↗</a>{% else %}{{ requirement_source.document }}{% endif %}{% if requirement_source.section %} · {{ requirement_source.section }}{% endif %}</small>{% endif %}
+        </td>
+        <td>{{ check.actual if check.actual is not none else 'Данных нет' }}
+          {% if product_source and product_source.url %}<small><a href="{{ product_source.url }}" target="_blank" rel="noreferrer">Источник ↗</a></small>
+          {% elif check.actual is not none and not check.manual %}<small><a href="{{ o.url }}" target="_blank" rel="noreferrer">Карточка товара ↗</a></small>{% endif %}
+        </td>
+        <td>{{ 'Не подтверждено' if check.status == 'unknown' else matches_status.get(check.status, check.status) }}{% if check.manual %}<small>Проверено вручную</small>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p class="muted">Отдельные характеристики для сравнения по этой позиции не извлечены.</p>
+{% endif %}
